@@ -219,6 +219,16 @@ func NewMessageStore() (*MessageStore, error) {
 			FOREIGN KEY (chat_jid) REFERENCES chats(jid)
 		);
 
+		-- who got / read / played the messages we sent: others' receipts, first time each
+		CREATE TABLE IF NOT EXISTS receipts (
+			message_id TEXT,
+			chat_jid TEXT,
+			reader TEXT,
+			type TEXT,
+			timestamp TIMESTAMP,
+			PRIMARY KEY (message_id, chat_jid, reader, type)
+		);
+
 		CREATE TABLE IF NOT EXISTS calls (
 			call_id TEXT,
 			chat_jid TEXT,
@@ -823,6 +833,20 @@ func (store *MessageStore) UpdateChatEphemeralSettings(jid string, expiration ui
 		jid, expiration, settingTimestamp,
 	)
 	return err
+}
+
+// StoreReceipt records a receipt someone else sent for messages we sent: delivered,
+// read or played, once per message, reader and type (the first time it came).
+// Times are stored in UTC so MIN()/ordering over the TEXT column is by instant.
+func (store *MessageStore) StoreReceipt(chatJID, reader, kind string, ids []string, at time.Time) error {
+	at = at.UTC()
+	for _, id := range ids {
+		if _, err := store.db.Exec(`INSERT OR IGNORE INTO receipts (message_id, chat_jid, reader, type, timestamp)
+			VALUES (?, ?, ?, ?, ?)`, id, chatJID, reader, kind, at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MarkChatRead records that we read the chat up to readAt. The marker merges
@@ -3319,6 +3343,21 @@ func main() {
 				// Opening a chat on the phone clears a manual "mark as unread".
 				if err := messageStore.SetChatMarkedUnread(chatJID, false, v.Timestamp); err != nil {
 					logger.Warnf("Failed to clear marked-unread for %s: %v", chatJID, err)
+				}
+			} else if !v.IsFromMe {
+				// someone else's receipt for messages we sent: delivered, read or played
+				kind := map[types.ReceiptType]string{types.ReceiptTypeDelivered: "delivered",
+					types.ReceiptTypeRead: "read", types.ReceiptTypePlayed: "played"}[v.Type]
+				if kind != "" {
+					chatJID := resolveLIDChat(client, v.Chat, v.SenderAlt, v.RecipientAlt, v.IsFromMe).String()
+					reader := resolveUserJID(client, v.Sender, v.SenderAlt).User
+					ids := make([]string, len(v.MessageIDs))
+					for i, id := range v.MessageIDs {
+						ids[i] = string(id)
+					}
+					if err := messageStore.StoreReceipt(chatJID, reader, kind, ids, v.Timestamp); err != nil {
+						logger.Warnf("Failed to store receipt for %s: %v", chatJID, err)
+					}
 				}
 			}
 
