@@ -24,7 +24,7 @@ A Model Context Protocol (MCP) server for WhatsApp, enabling Claude to read and 
 - **Send Messages**: Send text messages to individuals or groups
 - **Read Receipts**: Explicitly mark selected messages as read across linked devices
 - **Media Support**: Send and download images, videos, documents, and voice messages
-- **Call History**: Incoming calls captured live into a local SQLite table, plus the phone's own call log (outgoing calls, talk time) when it syncs
+- **Call History**: Incoming calls captured live, plus the phone's own call log (outgoing calls, talk time) when it syncs; read with `list_calls`
 - **Webhook Integration**: Forward incoming messages to external services
 - **Local Storage**: All messages stored locally in SQLite - only sent to Claude when you allow it
 
@@ -919,6 +919,15 @@ counts records from any source; 0 doesn't prove the phone keeps no call log,
 since its mutations may be in an app-state collection that sync doesn't
 replay. The first stored record and the first few skipped ones are logged
 raw. See `call_log.go`.
+
+### Reading calls (`list_calls`)
+
+Newest first. Filters: `jid` (phone number, phone JID, LID or group JID;
+LID-keyed rows match a phone number), `after` / `before` (ISO-8601,
+exclusive; no offset means UTC), `result`, `limit`, `page`. Each call reports `direction`,
+`call_type`, `result`, `chat_name`, `caller` and `source`. `duration_sec` is
+talk time from the phone's call log; it is `null` for `live` rows, whose
+stored duration is only how long the call rang on the linked device.
 
 ### Schema
 
