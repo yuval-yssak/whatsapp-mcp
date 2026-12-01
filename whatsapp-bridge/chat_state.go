@@ -338,5 +338,9 @@ func syncChatStateOnce(ctx context.Context, client *whatsmeow.Client, logger waL
 		}
 	}
 	chatStateSynced.Store(true)
-	logger.Infof("Chat app-state (archive/mute/marked-unread/starred) synced")
+	// The call-log counts cover any source so far (live patches, history
+	// sync). 0 doesn't prove the phone keeps no call log: its mutations may
+	// sit in a collection this sync doesn't replay.
+	logger.Infof("Chat app-state (archive/mute/marked-unread/starred) synced; call-log records so far: %d stored, %d skipped",
+		callLogRecordsSeen.Load(), callLogRecordsSkipped.Load())
 }
