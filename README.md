@@ -479,6 +479,28 @@ Get specific chat metadata by JID.
 
 - `jid` (required): Chat JID
 
+#### `get_group_participants`
+
+List a group's current members: phone number, name, and whether each is an
+admin. Unlike the other read tools this asks WhatsApp live through the bridge
+(`POST /api/group/participants`), since `messages.db` stores no member list, so
+the bridge must be connected and you must still be in the group.
+
+**Parameters:**
+
+- `group_jid` (required): Group JID (e.g. `120363000000000001@g.us`); the bare id is accepted too
+
+Each participant has `jid` (the JID the group addresses them by), `phone_number`
+and `lid` (when known), `name` (address-book name, else push name, when known),
+`redacted_phone` (the masked number WhatsApp shows, e.g. `+1∙∙∙∙∙∙∙∙80`, for a
+member whose number this account may not see), `is_admin`, and `is_super_admin`
+(the group's creator).
+
+**Natural Language Examples:**
+
+- "Who is in the family group?"
+- "Who are the admins of the building group?"
+
 #### `get_direct_chat_by_contact`
 
 Find a direct message chat with a contact.
@@ -986,6 +1008,7 @@ flowchart LR
         REACT["/api/react"]
         TYPE["/api/typing"]
         HIST["/api/history"]
+        GROUP["/api/group/participants"]
         HEALTH["/api/health"]
     end
 

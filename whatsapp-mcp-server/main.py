@@ -28,6 +28,9 @@ from whatsapp import (
     get_direct_chat_by_contact as whatsapp_get_direct_chat_by_contact,
 )
 from whatsapp import (
+    get_group_participants as whatsapp_get_group_participants,
+)
+from whatsapp import (
     get_last_interaction as whatsapp_get_last_interaction,
 )
 from whatsapp import (
@@ -303,6 +306,28 @@ def get_chat(chat_jid: str, include_last_message: bool = True) -> dict[str, Any]
     """
     chat = whatsapp_get_chat(chat_jid, include_last_message)
     return chat
+
+
+@mcp.tool()
+def get_group_participants(group_jid: str) -> dict[str, Any]:
+    """List a WhatsApp group's current members, fetched live from WhatsApp.
+
+    Needs the bridge connected (the member list is not stored locally).
+
+    Args:
+        group_jid: The group's JID (e.g. "120363000000000001@g.us"); the bare
+            id without "@g.us" is accepted too. Find it with list_chats.
+
+    Returns:
+        A dictionary with success, group_jid, name, participant_count and
+        participants. Each participant has jid (the JID the group addresses
+        them by), phone_number (digits, when known), lid (when known), name
+        (address-book name, else push name, when known), redacted_phone (the
+        masked number shown for a member whose number is hidden), is_admin and
+        is_super_admin (the group's creator/owner). On failure, success is
+        False and message explains why (e.g. not a member of the group).
+    """
+    return whatsapp_get_group_participants(group_jid)
 
 
 @mcp.tool()
