@@ -24,12 +24,15 @@ type GroupParticipantsRequest struct {
 }
 
 type GroupParticipant struct {
-	JID          string `json:"jid"`
-	PhoneNumber  string `json:"phone_number,omitempty"`
-	LID          string `json:"lid,omitempty"`
-	Name         string `json:"name,omitempty"`
-	IsAdmin      bool   `json:"is_admin"`
-	IsSuperAdmin bool   `json:"is_super_admin"`
+	JID         string `json:"jid"`
+	PhoneNumber string `json:"phone_number,omitempty"`
+	LID         string `json:"lid,omitempty"`
+	Name        string `json:"name,omitempty"`
+	// RedactedPhone is the masked number ("+1∙∙∙∙∙∙∙∙80") WhatsApp shows for
+	// a member whose phone number this account may not see.
+	RedactedPhone string `json:"redacted_phone,omitempty"`
+	IsAdmin       bool   `json:"is_admin"`
+	IsSuperAdmin  bool   `json:"is_super_admin"`
 }
 
 type GroupParticipantsResponse struct {
@@ -95,7 +98,10 @@ func buildGroupParticipants(ctx context.Context, info *types.GroupInfo, contacts
 			JID:          jid.String(),
 			IsAdmin:      p.IsAdmin || p.IsSuperAdmin,
 			IsSuperAdmin: p.IsSuperAdmin,
-			Name:         participantName(ctx, contacts, p.DisplayName, pn, lid),
+		}
+		participant.Name, participant.RedactedPhone = participantName(ctx, contacts, pn, lid)
+		if participant.RedactedPhone == "" {
+			participant.RedactedPhone = strings.TrimSpace(p.DisplayName)
 		}
 		if !pn.IsEmpty() {
 			participant.PhoneNumber = pn.User
@@ -116,24 +122,29 @@ func buildGroupParticipants(ctx context.Context, info *types.GroupInfo, contacts
 
 // participantName prefers the address-book name, then the push name, looking
 // up the phone JID first (where contact sync stores names) and then the LID.
-func participantName(ctx context.Context, contacts contactGetter, displayName string, jids ...types.JID) string {
-	if contacts != nil {
-		for _, jid := range jids {
-			if jid.IsEmpty() {
-				continue
-			}
-			c, err := contacts.GetContact(ctx, jid)
-			if err != nil || !c.Found {
-				continue
-			}
-			for _, name := range []string{c.FullName, c.PushName, c.FirstName, c.BusinessName} {
-				if name = strings.TrimSpace(name); name != "" {
-					return name
-				}
+// It also returns the first redacted phone the contact store holds.
+func participantName(ctx context.Context, contacts contactGetter, jids ...types.JID) (name, redactedPhone string) {
+	if contacts == nil {
+		return "", ""
+	}
+	for _, jid := range jids {
+		if jid.IsEmpty() {
+			continue
+		}
+		c, err := contacts.GetContact(ctx, jid)
+		if err != nil || !c.Found {
+			continue
+		}
+		if redactedPhone == "" {
+			redactedPhone = strings.TrimSpace(c.RedactedPhone)
+		}
+		for _, candidate := range []string{c.FullName, c.PushName, c.FirstName, c.BusinessName} {
+			if candidate = strings.TrimSpace(candidate); candidate != "" {
+				return candidate, redactedPhone
 			}
 		}
 	}
-	return strings.TrimSpace(displayName)
+	return "", redactedPhone
 }
 
 // groupInfoErrorStatus maps GetGroupInfo failures to HTTP statuses.
@@ -156,7 +167,7 @@ func registerGroupParticipantsEndpoint(mux *http.ServeMux, auth func(http.Handle
 		}
 		var req GroupParticipantsRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "group_jid is required", http.StatusBadRequest)
+			http.Error(w, fmt.Sprintf("Invalid JSON body: %v", err), http.StatusBadRequest)
 			return
 		}
 		group, err := parseGroupJID(req.GroupJID)
@@ -170,6 +181,11 @@ func registerGroupParticipantsEndpoint(mux *http.ServeMux, auth func(http.Handle
 			_ = json.NewEncoder(w).Encode(GroupParticipantsResponse{
 				Message: "WhatsApp client is not connected. Please wait for reconnection.",
 			})
+			return
+		}
+		if client.Store == nil || client.Store.ID == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(GroupParticipantsResponse{Message: "Client is not paired"})
 			return
 		}
 		info, err := client.GetGroupInfo(r.Context(), group)

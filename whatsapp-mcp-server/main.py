@@ -322,7 +322,8 @@ def get_group_participants(group_jid: str) -> dict[str, Any]:
         A dictionary with success, group_jid, name, participant_count and
         participants. Each participant has jid (the JID the group addresses
         them by), phone_number (digits, when known), lid (when known), name
-        (address-book name, else push name, when known), is_admin and
+        (address-book name, else push name, when known), redacted_phone (the
+        masked number shown for a member whose number is hidden), is_admin and
         is_super_admin (the group's creator/owner). On failure, success is
         False and message explains why (e.g. not a member of the group).
     """

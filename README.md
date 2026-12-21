@@ -492,7 +492,9 @@ the bridge must be connected and you must still be in the group.
 
 Each participant has `jid` (the JID the group addresses them by), `phone_number`
 and `lid` (when known), `name` (address-book name, else push name, when known),
-`is_admin`, and `is_super_admin` (the group's creator).
+`redacted_phone` (the masked number WhatsApp shows, e.g. `+1∙∙∙∙∙∙∙∙80`, for a
+member whose number this account may not see), `is_admin`, and `is_super_admin`
+(the group's creator).
 
 **Natural Language Examples:**
 

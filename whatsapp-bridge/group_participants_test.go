@@ -77,6 +77,9 @@ func TestBuildGroupParticipants(t *testing.T) {
 	}
 	lids := fakeLIDs{bobLID: bobPN}
 	contacts[bobPN] = types.ContactInfo{Found: true, FullName: "Bob"}
+	// A redacted-phone-only contact row has no name to offer.
+	contacts[carolLID] = types.ContactInfo{Found: true, RedactedPhone: "+1∙∙∙∙∙∙∙∙03"}
+	info.Participants[2].DisplayName = ""
 
 	got := buildGroupParticipants(context.Background(), info, contacts, lids)
 
@@ -86,7 +89,7 @@ func TestBuildGroupParticipants(t *testing.T) {
 	want := []GroupParticipant{
 		{JID: alicePN.String(), PhoneNumber: "12025550001", LID: aliceLID.String(), Name: "Alice Address-Book", IsAdmin: true, IsSuperAdmin: true},
 		{JID: bobLID.String(), PhoneNumber: "12025550002", LID: bobLID.String(), Name: "Bob", IsAdmin: true},
-		{JID: carolLID.String(), LID: carolLID.String(), Name: "+1∙∙∙∙∙∙∙∙03"},
+		{JID: carolLID.String(), LID: carolLID.String(), RedactedPhone: "+1∙∙∙∙∙∙∙∙03"},
 		{JID: davePN.String(), PhoneNumber: "12025550004", Name: "Dave"},
 	}
 	for i, w := range want {
@@ -100,6 +103,15 @@ func TestBuildGroupParticipantsEmptyGroupEncodesList(t *testing.T) {
 	got := buildGroupParticipants(context.Background(), &types.GroupInfo{JID: types.NewJID("1", types.GroupServer)}, nil, nil)
 	if got.Participants == nil || got.ParticipantCount != 0 {
 		t.Fatalf("empty group = %+v, want an empty, non-nil list", got)
+	}
+}
+
+func TestBuildGroupParticipantsFallsBackToServerDisplayName(t *testing.T) {
+	lid := types.NewJID("444", types.HiddenUserServer)
+	info := &types.GroupInfo{Participants: []types.GroupParticipant{{JID: lid, DisplayName: "+44∙∙∙∙∙∙∙∙55"}}}
+	got := buildGroupParticipants(context.Background(), info, fakeContacts{}, fakeLIDs{})
+	if p := got.Participants[0]; p.Name != "" || p.RedactedPhone != "+44∙∙∙∙∙∙∙∙55" {
+		t.Fatalf("participant = %+v, want the display name as redacted_phone only", p)
 	}
 }
 
