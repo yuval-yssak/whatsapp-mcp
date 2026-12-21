@@ -1731,6 +1731,34 @@ def star_message(chat_jid: str, message_id: str, starred: bool = True) -> tuple[
         return False, f"Unexpected error: {str(e)}"
 
 
+def get_group_participants(group_jid: str) -> dict[str, Any]:
+    """Fetch a group's current members from the bridge.
+
+    messages.db has no member list, so unlike the read tools this needs the
+    bridge connected: it asks WhatsApp for the group's info live.
+    """
+    group_jid = (group_jid or "").strip()
+    if not group_jid:
+        return {"success": False, "message": "Group JID must be provided"}
+    try:
+        response = requests.post(
+            f"{WHATSAPP_API_BASE_URL}/group/participants",
+            json={"group_jid": group_jid},
+            headers=_bridge_headers(),
+        )
+        try:
+            result = response.json()
+        except ValueError:
+            result = None
+        if response.status_code == 200 and isinstance(result, dict):
+            return result
+        if isinstance(result, dict) and result.get("message"):
+            return {"success": False, "message": result["message"]}
+        return {"success": False, "message": f"Error: HTTP {response.status_code} - {response.text.strip()}"}
+    except requests.RequestException as e:
+        return {"success": False, "message": f"Request error: {str(e)}"}
+
+
 def download_media(message_id: str, chat_jid: str) -> str | None:
     """Download media from a message and return the local file path.
 
