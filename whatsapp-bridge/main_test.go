@@ -3325,7 +3325,7 @@ func TestOutboundMediaRow_PopulatedUpload_SatisfiesRedownloadCheck(t *testing.T)
 		FileLength:    30524,
 	}
 
-	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow("/tmp/wa-test/test-sticker.webp", upload)
+	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow(describeOutboundMedia(nil, "/tmp/wa-test/test-sticker.webp", nil), upload)
 
 	if mediaType != "image" {
 		t.Errorf("mediaType = %q, want %q", mediaType, "image")
@@ -3379,7 +3379,7 @@ func TestOutboundMediaRow_PreservesMetadataForAllMediaTypes(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.mediaType, func(t *testing.T) {
-			gotType, _, gotURL, gotKey, gotSHA, gotEncSHA, gotLength := outboundMediaRow(tc.path, upload)
+			gotType, _, gotURL, gotKey, gotSHA, gotEncSHA, gotLength := outboundMediaRow(describeOutboundMedia(nil, tc.path, nil), upload)
 			if gotType != tc.mediaType {
 				t.Errorf("mediaType = %q, want %q", gotType, tc.mediaType)
 			}
@@ -3396,14 +3396,14 @@ func TestOutboundMediaRow_PreservesMetadataForAllMediaTypes(t *testing.T) {
 }
 
 // TestOutboundMediaRow_EmptyMediaPath_ReturnsEmpty verifies the text-message
-// case (mediaPath == "") stays a no-media row, matching the previous
+// case (zero outboundMedia) stays a no-media row, matching the previous
 // inline behavior exactly — no ambiguity between "no media" and "upload
 // returned an empty value".
 func TestOutboundMediaRow_EmptyMediaPath_ReturnsEmpty(t *testing.T) {
-	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow("", whatsmeow.UploadResponse{})
+	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow(outboundMedia{}, whatsmeow.UploadResponse{})
 
 	if mediaType != "" || filename != "" {
-		t.Errorf("expected empty mediaType/filename for mediaPath=\"\", got mediaType=%q filename=%q", mediaType, filename)
+		t.Errorf("expected empty mediaType/filename for a text message, got mediaType=%q filename=%q", mediaType, filename)
 	}
 	if hasCompleteMediaInfo(url, mediaKey, fileSHA256, fileEncSHA256, fileLength) {
 		t.Fatalf("expected incomplete media info for a text message, got a complete row")

@@ -1396,18 +1396,16 @@ func classifyMediaPath(mediaPath string) (whatsmeow.MediaType, string, string) {
 }
 
 // outboundMediaRow derives the columns sendWhatsAppMessage persists for an
-// outbound message: the media category (via classifyMediaPath, so it can't
-// drift from the upload-side classification), the filename, and the upload
+// outbound message: the media category and filename (from the same
+// outboundMedia the upload side used, so they can't drift), and the upload
 // metadata downloadMedia needs to redownload it later. Returns zero values
-// for a plain text message (mediaPath == ""). Split out as its own function
+// for a plain text message (zero outboundMedia). Split out as its own function
 // so it's unit-testable without a live whatsmeow.Client.
-func outboundMediaRow(mediaPath string, upload whatsmeow.UploadResponse) (mediaType, filename, url string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) {
-	if mediaPath == "" {
+func outboundMediaRow(media outboundMedia, upload whatsmeow.UploadResponse) (mediaType, filename, url string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) {
+	if media == (outboundMedia{}) {
 		return "", "", "", nil, nil, nil, 0
 	}
-	_, _, mediaType = classifyMediaPath(mediaPath)
-	filename = filepath.Base(mediaPath)
-	return mediaType, filename, upload.URL, upload.MediaKey, upload.FileSHA256, upload.FileEncSHA256, upload.FileLength
+	return media.category, media.filename, upload.URL, upload.MediaKey, upload.FileSHA256, upload.FileEncSHA256, upload.FileLength
 }
 
 func buildDisappearingMode() *waProto.DisappearingMode {
@@ -1658,6 +1656,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	// Populated below when mediaPath != "", then reused both to build the
 	// outgoing proto and to persist media metadata further down.
 	var upload whatsmeow.UploadResponse
+	var media outboundMedia
 
 	// Check if we have media to send
 	if mediaPath != "" {
@@ -1667,7 +1666,8 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			return false, fmt.Sprintf("Error reading media file: %v", err)
 		}
 
-		mediaType, mimeType, _ := classifyMediaPath(mediaPath)
+		media = describeOutboundMedia(messageStore, mediaPath, mediaData)
+		mediaType, mimeType := media.uploadType, media.mimeType
 
 		// Upload media to WhatsApp servers
 		upload, err = client.Upload(context.Background(), mediaData, mediaType)
@@ -1704,21 +1704,18 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 				FileLength:    &upload.FileLength,
 			}
 		case whatsmeow.MediaAudio:
-			// Handle ogg audio files
-			var seconds uint32 = 30 // Default fallback
-			var waveform []byte = nil
-
-			// Try to analyze the ogg file
-			if strings.Contains(mimeType, "ogg") {
+			// Ogg Opus goes out as a voice note. Other formats go out as a
+			// regular audio message, without a duration we can't measure.
+			isVoiceNote := strings.Contains(mimeType, "ogg")
+			var seconds *uint32
+			var waveform []byte
+			if isVoiceNote {
 				analyzedSeconds, analyzedWaveform, err := analyzeOggOpus(mediaData)
-				if err == nil {
-					seconds = analyzedSeconds
-					waveform = analyzedWaveform
-				} else {
+				if err != nil {
 					return false, fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err)
 				}
-			} else {
-				fmt.Printf("Not an Ogg Opus file: %s\n", mimeType)
+				seconds = proto.Uint32(analyzedSeconds)
+				waveform = analyzedWaveform
 			}
 
 			msg.AudioMessage = &waProto.AudioMessage{
@@ -1729,8 +1726,8 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 				FileEncSHA256: upload.FileEncSHA256,
 				FileSHA256:    upload.FileSHA256,
 				FileLength:    &upload.FileLength,
-				Seconds:       proto.Uint32(seconds),
-				PTT:           proto.Bool(true),
+				Seconds:       seconds,
+				PTT:           proto.Bool(isVoiceNote),
 				Waveform:      waveform,
 			}
 		case whatsmeow.MediaVideo:
@@ -1746,12 +1743,10 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			}
 		case whatsmeow.MediaDocument:
 			msg.DocumentMessage = &waProto.DocumentMessage{
-				// outboundFileName, not a manual split on "/": the document
-				// filename travels to the recipient, and on Windows the path
-				// is already backslash-normalised, so the naive split leaks
-				// the whole absolute path. See media_path.go.
-				Title:         proto.String(outboundFileName(mediaPath)),
-				FileName:      proto.String(outboundFileName(mediaPath)),
+				// Always a bare name (via outboundFileName): this travels to
+				// the recipient and must not leak the local path.
+				Title:         proto.String(media.filename),
+				FileName:      proto.String(media.filename),
 				Caption:       proto.String(message),
 				Mimetype:      proto.String(mimeType),
 				URL:           &upload.URL,
@@ -1836,7 +1831,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			timestamp = time.Now()
 		}
 
-		mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow(mediaPath, upload)
+		mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow(media, upload)
 
 		// Pass empty name so StoreChat preserves any existing resolved
 		// contact/group name; we don't have one available here and
