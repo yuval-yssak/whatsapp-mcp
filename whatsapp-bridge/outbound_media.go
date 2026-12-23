@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"go.mau.fi/whatsmeow"
@@ -29,6 +30,14 @@ func describeOutboundMedia(messageStore *MessageStore, mediaPath string, data []
 		// Always a document, even for names like "clip.mp4": that is how the
 		// original was sent.
 		_, mimeType, _ := classifyMediaPath(name)
+		if mimeType == "application/octet-stream" {
+			// The sender gave no usable extension. Only unambiguous types are
+			// listed: Office files, for one, are detected as plain ZIP.
+			detected := http.DetectContentType(data)
+			if ext := detectableDocumentExtensions[detected]; ext != "" {
+				mimeType, name = detected, name+ext
+			}
+		}
 		return outboundMedia{whatsmeow.MediaDocument, mimeType, "document", name}
 	}
 
@@ -41,8 +50,16 @@ func describeOutboundMedia(messageStore *MessageStore, mediaPath string, data []
 	return outboundMedia{uploadType, mimeType, category, outboundFileName(mediaPath)}
 }
 
-// downloadedDocumentName returns the original filename of a document that
-// downloadMedia saved as store/<chat>/document_<YYYYMMDD_HHMMSS>_<message ID>.
+var detectableDocumentExtensions = map[string]string{
+	"application/pdf": ".pdf",
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
+	"video/mp4":       ".mp4",
+}
+
+// downloadedDocumentName reports whether mediaPath is a document downloadMedia
+// saved as store/<chat>/document_<YYYYMMDD_HHMMSS>_<message ID>, and returns
+// its original filename, or the on-disk one if the original is unknown.
 func downloadedDocumentName(messageStore *MessageStore, mediaPath string) (string, bool) {
 	chatComponent, file, ok := downloadedMediaParts(mediaPath)
 	if !ok || messageStore == nil {
@@ -64,10 +81,9 @@ func downloadedDocumentName(messageStore *MessageStore, mediaPath string) (strin
 		if !errors.Is(err, sql.ErrNoRows) {
 			fmt.Printf("Warning: failed to look up original document name: %v\n", err)
 		}
-		return "", false
 	}
 	if filename.String == "" {
-		return "", false
+		return file, true
 	}
 	// The original sender chose this name, so reduce it to a bare filename.
 	return outboundFileName(filename.String), true

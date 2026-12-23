@@ -14,13 +14,17 @@ func TestDescribeOutboundMediaRestoresDownloadedDocumentName(t *testing.T) {
 	ts := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name, chat, id, stored string
+		data                   string
 		wantName, wantMIME     string
 	}{
-		{"pdf", "123-456@g.us", "ABC", "invoice.pdf", "invoice.pdf", "application/pdf"},
-		{"media sent as document", "1@s.whatsapp.net", "A_B", "clip.mp4", "clip.mp4", "video/mp4"},
-		{"device JID", "1:2@s.whatsapp.net", "DEV", "photo.png", "photo.png", "image/png"},
-		{"path in sender-chosen name", "1@lid", "EVIL", "../../x/invoice.pdf", "invoice.pdf", "application/pdf"},
-		{"no extension", "1@lid", "NOEXT", "README", "README", "application/octet-stream"},
+		{"pdf", "123-456@g.us", "ABC", "invoice.pdf", "x", "invoice.pdf", "application/pdf"},
+		{"media sent as document", "1@s.whatsapp.net", "A_B", "clip.mp4", "x", "clip.mp4", "video/mp4"},
+		{"device JID", "1:2@s.whatsapp.net", "DEV", "photo.png", "x", "photo.png", "image/png"},
+		{"path in sender-chosen name", "1@lid", "EVIL", "../../x/invoice.pdf", "x", "invoice.pdf", "application/pdf"},
+		{"no extension", "1@lid", "NOEXT", "README", "x", "README", "application/octet-stream"},
+		{"no extension, PDF content", "1@lid", "PDF", "Invoice no. 5", "%PDF-1.7\n", "Invoice no. 5.pdf", "application/pdf"},
+		{"no extension, ZIP or Office content", "1@lid", "ZIP", "Report", "PK\x03\x04", "Report", "application/octet-stream"},
+		{"no stored name", "1@lid", "NONAME", "", "%PDF-1.7\n", "document_20261223_100000_NONAME.pdf", "application/pdf"},
 	}
 	ms := newTestMessageStore(t)
 	for _, tc := range cases {
@@ -39,14 +43,14 @@ func TestDescribeOutboundMediaRestoresDownloadedDocumentName(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			resolved, err := validateMediaPath(path, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := describeOutboundMedia(ms, resolved, []byte("x"))
+			got := describeOutboundMedia(ms, resolved, []byte(tc.data))
 			want := outboundMedia{whatsmeow.MediaDocument, tc.wantMIME, "document", tc.wantName}
 			if got != want {
 				t.Fatalf("got %+v, want %+v", got, want)
