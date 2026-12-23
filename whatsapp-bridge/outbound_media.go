@@ -32,7 +32,7 @@ func describeOutboundMedia(messageStore *MessageStore, mediaPath string, data []
 		_, mimeType, _ := classifyMediaPath(name)
 		if mimeType == "application/octet-stream" {
 			// The sender gave no usable extension. Only unambiguous types are
-			// listed: Office files, for one, are detected as plain ZIP.
+			// listed: Office files are detected as plain ZIP, M4A audio as MP4 video.
 			detected := http.DetectContentType(data)
 			if ext := detectableDocumentExtensions[detected]; ext != "" {
 				mimeType, name = detected, name+ext
@@ -54,7 +54,6 @@ var detectableDocumentExtensions = map[string]string{
 	"application/pdf": ".pdf",
 	"image/jpeg":      ".jpg",
 	"image/png":       ".png",
-	"video/mp4":       ".mp4",
 }
 
 // downloadedDocumentName reports whether mediaPath is a document downloadMedia

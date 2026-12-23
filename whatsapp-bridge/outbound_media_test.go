@@ -24,6 +24,7 @@ func TestDescribeOutboundMediaRestoresDownloadedDocumentName(t *testing.T) {
 		{"no extension", "1@lid", "NOEXT", "README", "x", "README", "application/octet-stream"},
 		{"no extension, PDF content", "1@lid", "PDF", "Invoice no. 5", "%PDF-1.7\n", "Invoice no. 5.pdf", "application/pdf"},
 		{"no extension, ZIP or Office content", "1@lid", "ZIP", "Report", "PK\x03\x04", "Report", "application/octet-stream"},
+		{"no extension, M4A content", "1@lid", "M4A", "recording", "\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00isommp42", "recording", "application/octet-stream"},
 		{"no stored name", "1@lid", "NONAME", "", "%PDF-1.7\n", "document_20261223_100000_NONAME.pdf", "application/pdf"},
 	}
 	ms := newTestMessageStore(t)
