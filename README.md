@@ -333,7 +333,9 @@ attachments sent by older bridge versions or prevent WhatsApp media expiry.
 The bridge only reads files inside configured media roots. By default this is
 `~/.local/share/whatsapp-mcp/outbox`; set `WHATSAPP_MEDIA_ROOTS` to allow
 other absolute directories. Files saved by `download_media` are always allowed,
-so you can pass its returned path straight to `send_file`.
+so you can pass its returned path straight to `send_file`. Downloaded documents
+keep their original filename, Ogg Opus audio is sent as a voice note, MP3, M4A,
+AAC and AMR as regular audio, and stickers as images.
 
 For documents, recipients receive only the filename portion of `file_path`;
 parent directories are not exposed.

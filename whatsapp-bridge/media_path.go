@@ -139,16 +139,25 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 // exactly store/<chat JID>/<file>, the layout mediaDownloadStorePaths writes.
 // Requiring that depth keeps the databases and token in store/ unreachable.
 func isDownloadedMedia(resolved string) bool {
+	_, _, ok := downloadedMediaParts(resolved)
+	return ok
+}
+
+// downloadedMediaParts splits such a path into its chat directory and file name.
+func downloadedMediaParts(resolved string) (chatDir, file string, ok bool) {
 	storeRoot, err := canonicalizePath("store")
 	if err != nil {
-		return false
+		return "", "", false
 	}
 	rel, err := filepath.Rel(storeRoot, resolved)
 	if err != nil || !filepath.IsLocal(rel) {
-		return false
+		return "", "", false
 	}
 	parts := strings.Split(rel, string(os.PathSeparator))
-	return len(parts) == 2 && strings.Contains(parts[0], "@") && !strings.HasPrefix(parts[1], ".")
+	if len(parts) != 2 || !strings.Contains(parts[0], "@") || strings.HasPrefix(parts[1], ".") {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
 }
 
 // pathHasPrefix returns true when child is the same path as parent, or a

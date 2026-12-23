@@ -570,7 +570,9 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
     Args:
         recipient: Either a phone number with country code (no + or symbols),
                  or a JID (e.g., "123456789@s.whatsapp.net" or "123456789@g.us")
-        media_path: Absolute path to the media file (image, video, document)
+        media_path: Absolute path to the media file (image, video, document).
+                 Must be a file_path returned by download_media, or a file inside
+                 the bridge's media roots (default ~/.local/share/whatsapp-mcp/outbox)
         caption: Optional text rendered with the file as a caption. Omit for a
                  bare attachment.
 
@@ -608,7 +610,8 @@ def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
         chat_jid: The JID of the chat containing the message
 
     Returns:
-        A dictionary containing success status, a status message, and the file path if successful
+        A dictionary containing success status, a status message, and the file path if successful.
+        To forward the media, pass that file_path to send_file.
     """
     file_path = whatsapp_download_media(message_id, chat_jid)
 

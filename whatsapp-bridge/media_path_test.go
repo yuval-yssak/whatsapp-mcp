@@ -260,3 +260,25 @@ func TestValidateMediaPathDownloadedMedia(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateMediaPathDownloadedMediaSymlinkedStore(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink semantics differ on Windows")
+	}
+	realStore := t.TempDir()
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(realStore, "store"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join("store", "1@lid"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	media, _ := filepath.Abs(writeFile(t, filepath.Join("store", "1@lid"), "image.jpg", "x"))
+	if _, err := validateMediaPath(media, nil); err != nil {
+		t.Fatalf("download in a symlinked store was rejected: %v", err)
+	}
+	db, _ := filepath.Abs(writeFile(t, "store", "whatsapp.db", "x"))
+	if _, err := validateMediaPath(db, nil); err == nil {
+		t.Fatal("session database in a symlinked store was accepted")
+	}
+}
