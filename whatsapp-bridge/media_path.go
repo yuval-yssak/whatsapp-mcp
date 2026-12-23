@@ -13,6 +13,11 @@ package main
 // Default: ~/.local/share/whatsapp-mcp/outbox (created on first use).
 // Override: colon-separated absolute paths in WHATSAPP_MEDIA_ROOTS.
 //
+// Media the bridge itself downloaded (store/<chat>/<file>) is always allowed,
+// so download_media output can be passed straight to send_file. The top level
+// of store/ is not: it holds whatsapp.db (session keys), messages.db and
+// .bridge-token. Do not add store/ to WHATSAPP_MEDIA_ROOTS.
+//
 // Symlinks are resolved before the prefix check, so dropping a symlink
 // inside outbox/ that points at /etc/passwd does not bypass the guard.
 
@@ -120,11 +125,30 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 			return resolved, nil
 		}
 	}
+	if isDownloadedMedia(resolved) {
+		return resolved, nil
+	}
 	return "", fmt.Errorf(
 		"media_path %q is outside the configured media roots; "+
 			"set WHATSAPP_MEDIA_ROOTS to allow additional directories",
 		resolved,
 	)
+}
+
+// isDownloadedMedia reports whether resolved (symlinks already evaluated) is
+// exactly store/<chat JID>/<file>, the layout mediaDownloadStorePaths writes.
+// Requiring that depth keeps the databases and token in store/ unreachable.
+func isDownloadedMedia(resolved string) bool {
+	storeRoot, err := canonicalizePath("store")
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(storeRoot, resolved)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	parts := strings.Split(rel, string(os.PathSeparator))
+	return len(parts) == 2 && strings.Contains(parts[0], "@") && !strings.HasPrefix(parts[1], ".")
 }
 
 // pathHasPrefix returns true when child is the same path as parent, or a

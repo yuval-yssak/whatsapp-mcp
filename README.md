@@ -332,7 +332,8 @@ attachments sent by older bridge versions or prevent WhatsApp media expiry.
 
 The bridge only reads files inside configured media roots. By default this is
 `~/.local/share/whatsapp-mcp/outbox`; set `WHATSAPP_MEDIA_ROOTS` to allow
-additional absolute directories.
+other absolute directories. Files saved by `download_media` are always allowed,
+so you can pass its returned path straight to `send_file`.
 
 For documents, recipients receive only the filename portion of `file_path`;
 parent directories are not exposed.
@@ -641,6 +642,8 @@ Outbound `media_path` values are confined to `WHATSAPP_MEDIA_ROOTS`. The default
 outbox is `~/.local/share/whatsapp-mcp/outbox`, created on bridge startup. Move
 files there before calling `send_file` or `send_audio_message`, or set
 `WHATSAPP_MEDIA_ROOTS` to a colon-separated list of absolute directories.
+Media the bridge downloaded into `store/<chat>/` is always allowed. Do not add
+`store/` itself: it holds the WhatsApp session, message history and bridge token.
 
 ### Connection status and phone linking
 

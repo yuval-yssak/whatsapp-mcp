@@ -208,3 +208,55 @@ func TestOutboundFileName(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateMediaPathDownloadedMedia(t *testing.T) {
+	t.Chdir(t.TempDir())
+	chatDir := filepath.Join("store", "123-456@g.us")
+	if err := os.MkdirAll(filepath.Join(chatDir, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join("store", "backup"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		dir, name string
+		want      bool
+	}{
+		{chatDir, "image_20261223_100000_ABC.jpg", true},
+		{chatDir, ".hidden", false},
+		{filepath.Join(chatDir, "nested"), "x.jpg", false},
+		{filepath.Join("store", "backup"), "whatsapp.db", false},
+		{"store", "whatsapp.db", false},
+		{"store", "messages.db", false},
+		{"store", ".bridge-token", false},
+		{".", "elsewhere.jpg", false},
+	}
+	for _, tc := range cases {
+		t.Run(filepath.Join(tc.dir, tc.name), func(t *testing.T) {
+			abs, err := filepath.Abs(writeFile(t, tc.dir, tc.name, "x"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := validateMediaPath(abs, nil); (err == nil) != tc.want {
+				t.Fatalf("validateMediaPath(%q) error = %v, want accepted = %v", abs, err, tc.want)
+			}
+		})
+	}
+
+	t.Run("symlink to session database", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink semantics differ on Windows")
+		}
+		link, err := filepath.Abs(filepath.Join(chatDir, "link.jpg"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("..", "whatsapp.db"), link); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := validateMediaPath(link, nil); err == nil {
+			t.Fatal("symlink from a chat directory to the session database was accepted")
+		}
+	})
+}
