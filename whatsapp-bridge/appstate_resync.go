@@ -42,6 +42,15 @@ var (
 	appStateRecoveryPoll    = time.Second
 )
 
+// errPhoneDidNotAnswer means a collection can only be repaired from the
+// phone's copy and the phone didn't send it in time.
+var errPhoneDidNotAnswer = errors.New("no app-state snapshot from the phone in time")
+
+// phoneNeededMessage is what API callers get for errPhoneDidNotAnswer. A late
+// snapshot is still applied when it arrives, so retrying later is enough.
+const phoneNeededMessage = "WhatsApp's sync state needs a repair that only the phone can provide, and the phone didn't answer in time. " +
+	"Open WhatsApp on the phone, keep it open, and try again in a minute."
+
 // appStateRepairMu runs one repair at a time: concurrent sends on a broken
 // collection would otherwise each wipe and refetch it, and a send encoded
 // while another resync has the version row deleted fails spuriously.
@@ -115,9 +124,12 @@ func recoverAppStateFromPhone(ctx context.Context, client appStateClient, name a
 	for {
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return fmt.Errorf("%w: %w", errPhoneDidNotAnswer, ctx.Err())
+			}
 			return ctx.Err()
 		case <-deadline.C:
-			return fmt.Errorf("no snapshot from the phone within %s (is it online?)", appStateRecoveryTimeout)
+			return fmt.Errorf("%w (waited %s)", errPhoneDidNotAnswer, appStateRecoveryTimeout)
 		case <-tick.C:
 			version, err := client.AppStateVersion(ctx, name)
 			if err != nil {

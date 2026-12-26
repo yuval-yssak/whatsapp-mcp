@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"sync/atomic"
@@ -260,6 +261,15 @@ func handleChatStateEvent(client *whatsmeow.Client, store *MessageStore, evt int
 		}
 	case *events.Star:
 		handleStarEvent(client, store, v, logger)
+	case *events.AppStateSyncComplete:
+		// Dispatched after the collection's own events, so they are stored.
+		// Covers full syncs and the phone's recovery snapshots.
+		if !v.Recovery {
+			chatStateFullSynced.Store(true)
+		}
+		if err := store.MarkAppStateBackfilled(v.Name); err != nil {
+			logger.Warnf("Failed to record the full sync of %s: %v", v.Name, err)
+		}
 	default:
 		return false
 	}
@@ -287,55 +297,95 @@ func storeHistoryChatState(store *MessageStore, chatJID string, conversation *wa
 // and star (regular_high) mutations.
 var chatStatePatches = []appstate.WAPatchName{appstate.WAPatchRegularLow, appstate.WAPatchRegularHigh}
 
-// chatStateSynced is set once a full chat app-state sync has succeeded in
-// this process, so reconnects don't repeat it.
+// chatStateSynced is set once every chat-state collection is known to be
+// stored, so reconnects don't check again.
 var chatStateSynced atomic.Bool
 
 // chatStateSyncing keeps back-to-back Connected events from running two
 // full snapshot downloads at once.
 var chatStateSyncing atomic.Bool
 
+// chatStateFullSynced is set when a server snapshot was replayed in this
+// process: the only case where repeating it can fix unmapped LIDs.
+//
 // chatStateUnresolvedLID is set when an app-state target was a LID with no
 // phone mapping yet. chatStateLIDResynced limits the repeat sync it triggers
 // to one per process.
 var (
+	chatStateFullSynced    atomic.Bool
 	chatStateUnresolvedLID atomic.Bool
 	chatStateLIDResynced   atomic.Bool
 )
+
+// ensureAppStateBackfillsTable records which collections have been replayed
+// into this database in full. Databases from before the table existed are
+// seeded from the rows only app state writes, so upgrading doesn't cost a
+// needless (and destructive, see syncChatState) full sync.
+func ensureAppStateBackfillsTable(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'table' AND name = 'app_state_backfills'`).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to look up app_state_backfills: %w", err)
+	}
+	if exists > 0 {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to create app_state_backfills: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		`CREATE TABLE app_state_backfills (name TEXT PRIMARY KEY)`,
+		`INSERT INTO app_state_backfills SELECT 'regular_high'
+			WHERE EXISTS (SELECT 1 FROM starred_messages)`,
+		`INSERT INTO app_state_backfills SELECT 'regular_low'
+			WHERE EXISTS (SELECT 1 FROM chats WHERE archived_ts > 0 OR marked_unread_ts > 0)`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("failed to create app_state_backfills: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// MarkAppStateBackfilled records that a collection was replayed in full.
+func (store *MessageStore) MarkAppStateBackfilled(name appstate.WAPatchName) error {
+	_, err := store.db.Exec(`INSERT OR IGNORE INTO app_state_backfills (name) VALUES (?)`, string(name))
+	return err
+}
+
+// AppStateBackfilled reports whether MarkAppStateBackfilled ran for name.
+func (store *MessageStore) AppStateBackfilled(name appstate.WAPatchName) (bool, error) {
+	var n int
+	err := store.db.QueryRow(`SELECT COUNT(*) FROM app_state_backfills WHERE name = ?`, string(name)).Scan(&n)
+	return n > 0, err
+}
 
 // resyncChatStateAfterLIDMapping repeats the chat app-state sync once, after
 // a history sync, if the first one hit LIDs it couldn't map. History sync
 // carries the LID map, so the repeat stores those flags on the phone-JID chat
 // rather than on an @lid row that list_chats never shows.
-func resyncChatStateAfterLIDMapping(ctx context.Context, client *whatsmeow.Client, logger waLog.Logger) {
-	if !chatStateSynced.Load() || !chatStateUnresolvedLID.Load() ||
+func resyncChatStateAfterLIDMapping(ctx context.Context, client *whatsmeow.Client, store *MessageStore, logger waLog.Logger) {
+	if !chatStateFullSynced.Load() || !chatStateUnresolvedLID.Load() ||
 		!chatStateLIDResynced.CompareAndSwap(false, true) {
 		return
 	}
 	chatStateUnresolvedLID.Store(false)
 	chatStateSynced.Store(false)
 	logger.Infof("Repeating the chat app-state sync: the first one hit LID chats with no phone mapping yet")
-	syncChatStateOnce(ctx, client, logger)
+	syncChatStateOnce(ctx, client, store, true, logger)
 }
 
-// syncChatStateOnce re-downloads the chat app-state snapshots so the bridge
-// learns the current archive / mute / marked-unread state of every chat
-// and every starred message,
-// including what was set before this bridge version stored it. Incremental
-// patches only carry changes; without this a long-linked device never sees
-// state set before the upgrade. The client must have
-// EmitAppStateEventsOnFullSync set, or the snapshot emits no events.
-// Failures leave the flag unset so the next connect retries.
-func syncChatStateOnce(ctx context.Context, client *whatsmeow.Client, logger waLog.Logger) {
+// syncChatStateOnce runs syncChatState until it has succeeded once in this
+// process. Failures leave the flag unset so the next connect retries.
+func syncChatStateOnce(ctx context.Context, client *whatsmeow.Client, store *MessageStore, force bool, logger waLog.Logger) {
 	if chatStateSynced.Load() || !chatStateSyncing.CompareAndSwap(false, true) {
 		return
 	}
 	defer chatStateSyncing.Store(false)
-	for _, name := range chatStatePatches {
-		if err := client.FetchAppState(ctx, name, true, false); err != nil {
-			logger.Warnf("Chat app-state sync of %s failed (will retry on next connect): %v", name, err)
-			return
-		}
+	if !syncChatState(ctx, whatsmeowAppState{client}, store, force, logger) {
+		return
 	}
 	chatStateSynced.Store(true)
 	// The call-log counts cover any source so far (live patches, history
@@ -343,4 +393,62 @@ func syncChatStateOnce(ctx context.Context, client *whatsmeow.Client, logger waL
 	// sit in a collection this sync doesn't replay.
 	logger.Infof("Chat app-state (archive/mute/marked-unread/starred) synced; call-log records so far: %d stored, %d skipped",
 		callLogRecordsSeen.Load(), callLogRecordsSkipped.Load())
+}
+
+// syncChatState downloads the chat app-state snapshots the bridge has never
+// replayed, so it learns the archive / mute / marked-unread state of every
+// chat and every starred message, including what was set before this bridge
+// version stored it. The client must have EmitAppStateEventsOnFullSync set,
+// or the snapshot emits no events. It reports whether every collection is
+// now stored.
+//
+// A collection that was replayed before is left alone (unless force): live
+// patches keep it current, and a full sync is destructive. whatsmeow deletes
+// the stored state before downloading, so when the server's snapshot doesn't
+// verify (mismatching LTHash) a working collection is lost, and with it
+// every star or mute sent from here. In that case the phone is asked for its
+// own copy. whatsmeow applies the reply whenever it arrives, so there is
+// nothing to wait for; the next connect retries if it never does.
+func syncChatState(ctx context.Context, client appStateClient, store *MessageStore, force bool, logger waLog.Logger) bool {
+	ok := true
+	for _, name := range chatStatePatches {
+		if !force && chatStateStored(ctx, client, store, name, logger) {
+			continue
+		}
+		err := client.FetchAppState(ctx, name, true, false)
+		if err == nil {
+			continue
+		}
+		ok = false
+		logger.Warnf("Chat app-state sync of %s failed (will retry on next connect): %v", name, err)
+		if !errors.Is(err, appstate.ErrMismatchingLTHash) {
+			continue
+		}
+		logger.Infof("Asking the phone for its copy of %s", name)
+		if err := client.RequestRecovery(ctx, name); err != nil {
+			logger.Warnf("Failed to ask the phone for %s: %v", name, err)
+		}
+	}
+	return ok
+}
+
+// chatStateStored reports whether a collection has been replayed into the
+// message store and whatsmeow still holds a version of it (a re-paired
+// device starts without one).
+func chatStateStored(ctx context.Context, client appStateClient, store *MessageStore, name appstate.WAPatchName, logger waLog.Logger) bool {
+	version, err := client.AppStateVersion(ctx, name)
+	if err != nil {
+		// Unknown is not a reason to wipe it.
+		logger.Warnf("Failed to read the stored version of %s, skipping its sync: %v", name, err)
+		return true
+	}
+	if version == 0 {
+		return false
+	}
+	done, err := store.AppStateBackfilled(name)
+	if err != nil {
+		logger.Warnf("Failed to read the backfill state of %s, skipping its sync: %v", name, err)
+		return true
+	}
+	return done
 }

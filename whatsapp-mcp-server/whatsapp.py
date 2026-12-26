@@ -1758,6 +1758,9 @@ def star_message(chat_jid: str, message_id: str, starred: bool = True) -> tuple[
             return result.get("success", False), result.get("message", "Unknown response")
         if response.status_code == 404:
             return False, f"Message {message_id} not found in chat {chat_jid}"
+        if response.status_code == 503:
+            # Disconnected, or a repair needs the phone: the bridge words both for the user.
+            return False, response.json().get("message", "The WhatsApp bridge is unavailable")
         return False, f"Error: HTTP {response.status_code} - {response.text}"
 
     except requests.RequestException as e:
