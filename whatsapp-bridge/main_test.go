@@ -3426,10 +3426,8 @@ func queryMediaFields(t *testing.T, ms *MessageStore, chatJID, msgID string) (ur
 
 // TestStoreMessage_MediaFields_RoundTrip verifies that populated upload
 // metadata (the shape sendWhatsAppMessage now passes) round-trips through
-// SQLite intact and satisfies hasCompleteMediaInfo. mediaType is "image",
-// not "sticker": the outbound path classifies every .webp as "image" (see
-// main.go's extension switch) — "sticker" is only ever written on the
-// inbound path (extractMediaInfo).
+// SQLite intact and satisfies hasCompleteMediaInfo. mediaType doesn't
+// affect the round trip.
 func TestStoreMessage_MediaFields_RoundTrip(t *testing.T) {
 	ms := newTestMessageStore(t)
 	chatJID := "50372269345@s.whatsapp.net"

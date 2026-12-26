@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import os.path
@@ -10,6 +11,7 @@ from typing import Any
 import requests
 
 import audio
+import stickers
 
 # Configuration via environment variables with sensible defaults
 _DEFAULT_BRIDGE_STORE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "whatsapp-bridge", "store")
@@ -1518,42 +1520,77 @@ def send_message(
         return False, f"Unexpected error: {str(e)}"
 
 
+def _post_media(payload: dict[str, Any]) -> tuple[int, bool, str]:
+    """Call the bridge's /send and return (HTTP status, success, message)."""
+    response = requests.post(f"{WHATSAPP_API_BASE_URL}/send", json=payload, headers=_bridge_headers())
+    if response.status_code == 200:
+        result = response.json()
+        return 200, result.get("success", False), result.get("message", "Unknown response")
+    return response.status_code, False, f"Error: HTTP {response.status_code} - {response.text}"
+
+
+def _check_media_args(recipient: str, media_path: str) -> str | None:
+    if not recipient:
+        return "Recipient must be provided"
+    if not media_path:
+        return "Media path must be provided"
+    if not os.path.isfile(media_path):
+        return f"Media file not found: {media_path}"
+    return None
+
+
 def send_file(recipient: str, media_path: str, caption: str = "") -> tuple[bool, str]:
-    """Send a media file (image, video, document) with an optional caption.
+    """Send a media file (image, video, document, downloaded sticker) with an optional caption.
 
     The bridge populates the WA media-message Caption field from `message`, so
     passing both in one /api/send call produces a single attachment-with-caption
     message instead of two separate messages.
     """
     try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
+        if error := _check_media_args(recipient, media_path):
+            return False, error
 
-        if not media_path:
-            return False, "Media path must be provided"
-
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}"
-
-        url = f"{WHATSAPP_API_BASE_URL}/send"
         payload = {"recipient": recipient, "media_path": media_path}
         if caption:
             payload["message"] = caption
 
-        response = requests.post(url, json=payload, headers=_bridge_headers())
+        status, success, message = _post_media(payload)
+        if status == 415:
+            # The bridge accepted the path but wants WebP pictures converted.
+            # Only the bridge can tell those from downloaded stickers, so ask it first.
+            payload["media_data"] = base64.b64encode(stickers.webp_to_picture(media_path)).decode()
+            _, success, message = _post_media(payload)
+        return success, message
 
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-
+    except stickers.ConversionError as e:
+        return False, str(e)
     except requests.RequestException as e:
         return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
+    except Exception as e:
+        return False, f"Unexpected error: {str(e)}"
+
+
+def send_sticker(recipient: str, media_path: str) -> tuple[bool, str]:
+    """Convert a PNG, JPEG or WebP file to a sticker and send it."""
+    try:
+        if error := _check_media_args(recipient, media_path):
+            return False, error
+
+        # media_path goes along so the bridge applies its path rules to the
+        # source file; the sticker itself never touches the disk.
+        payload = {
+            "recipient": recipient,
+            "media_path": media_path,
+            "media_data": base64.b64encode(stickers.make_sticker(media_path)).decode(),
+            "as_sticker": True,
+        }
+        _, success, message = _post_media(payload)
+        return success, message
+
+    except stickers.ConversionError as e:
+        return False, str(e)
+    except requests.RequestException as e:
+        return False, f"Request error: {str(e)}"
     except Exception as e:
         return False, f"Unexpected error: {str(e)}"
 

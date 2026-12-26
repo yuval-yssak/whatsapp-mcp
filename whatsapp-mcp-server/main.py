@@ -70,6 +70,9 @@ from whatsapp import (
     send_reaction as whatsapp_send_reaction,
 )
 from whatsapp import (
+    send_sticker as whatsapp_send_sticker,
+)
+from whatsapp import (
     star_message as whatsapp_star_message,
 )
 
@@ -563,6 +566,10 @@ def star_message(chat_jid: str, message_id: str, starred: bool = True) -> dict[s
 def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, Any]:
     """Send a file (image, video, document) via WhatsApp, optionally with a caption.
 
+    Stickers saved by download_media are sent as real stickers. Any other WebP
+    picture is converted to JPEG or PNG and sent as an image; to make a sticker
+    from a picture, use send_sticker.
+
     When `caption` is provided, the file and text arrive as a single
     attachment-with-caption message (one bubble in the WA UI), instead of
     needing a separate follow-up send_message call. For group chats use the JID.
@@ -574,7 +581,8 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
                  Must be a file_path returned by download_media, or a file inside
                  the bridge's media roots (default ~/.local/share/whatsapp-mcp/outbox)
         caption: Optional text rendered with the file as a caption. Omit for a
-                 bare attachment.
+                 bare attachment. Stickers can't carry a caption: sending one
+                 with a caption returns an error and sends nothing.
 
     Returns:
         A dictionary containing success status and a status message
@@ -582,6 +590,29 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
 
     # Call the whatsapp_send_file function
     success, status_message = whatsapp_send_file(recipient, media_path, caption)
+    return {"success": success, "message": status_message}
+
+
+@mcp.tool()
+def send_sticker(recipient: str, media_path: str) -> dict[str, Any]:
+    """Create a WhatsApp sticker from a PNG, JPG or WebP picture and send it.
+
+    The picture is scaled to fit 512x512 with transparent padding and compressed
+    to WhatsApp's limits (100 KB static, 500 KB animated). Animated WebP and PNG
+    files stay animated, up to 10 seconds. Stickers can't carry a caption; send
+    text separately with send_message. For group chats use the JID.
+
+    Args:
+        recipient: Either a phone number with country code (no + or symbols),
+                 or a JID (e.g., "123456789@s.whatsapp.net" or "123456789@g.us")
+        media_path: Absolute path to the picture. Must be a file_path returned by
+                 download_media, or a file inside the bridge's media roots
+                 (default ~/.local/share/whatsapp-mcp/outbox)
+
+    Returns:
+        A dictionary containing success status and a status message
+    """
+    success, status_message = whatsapp_send_sticker(recipient, media_path)
     return {"success": success, "message": status_message}
 
 

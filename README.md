@@ -23,7 +23,7 @@ A Model Context Protocol (MCP) server for WhatsApp, enabling Claude to read and 
 - **Contact Search**: Search contacts by name or phone number with `sender_display` format ("Name (phone)")
 - **Send Messages**: Send text messages to individuals or groups
 - **Read Receipts**: Explicitly mark selected messages as read across linked devices
-- **Media Support**: Send and download images, videos, documents, and voice messages
+- **Media Support**: Send and download images, videos, documents, stickers, and voice messages
 - **Call History**: Incoming calls captured live, plus the phone's own call log (outgoing calls, talk time) when it syncs; read with `list_calls`
 - **Webhook Integration**: Forward incoming messages to external services
 - **Local Storage**: All messages stored locally in SQLite - only sent to Claude when you allow it
@@ -335,10 +335,31 @@ The bridge only reads files inside configured media roots. By default this is
 other absolute directories. Files saved by `download_media` are always allowed,
 so you can pass its returned path straight to `send_file`. Downloaded documents
 keep their original filename, Ogg Opus audio is sent as a voice note, MP3, M4A,
-AAC and AMR as regular audio, and stickers as images.
+AAC and AMR as regular audio, and stickers (static, animated or Lottie)
+as stickers.
+
+Any other WebP picture is converted to JPEG, or to PNG if it has transparency,
+and sent as an image. Animated WebP pictures
+return an error; send them with `send_sticker`. Stickers can't carry a caption,
+so a sticker sent with one returns an error and nothing is sent.
 
 For documents, recipients receive only the filename portion of `file_path`;
 parent directories are not exposed.
+
+#### `send_sticker`
+
+Create a sticker from a PNG, JPG or WebP picture and send it.
+
+**Parameters:**
+
+- `recipient` (required): Phone number or group JID
+- `media_path` (required): Path to the picture, under the same path rules as `send_file`
+
+The picture is scaled to fit 512x512 with transparent padding, converted to WebP
+and compressed to [WhatsApp's limits](https://github.com/WhatsApp/stickers/blob/main/Android/README.md):
+100 KB for static stickers, 500 KB and 10 seconds for animated ones. Animated
+WebP and PNG files stay animated. If quality alone can't reach the limit, the
+frame rate is reduced. Stickers can't carry a caption.
 
 #### `send_audio_message`
 
@@ -642,7 +663,7 @@ to the matching value.
 
 Outbound `media_path` values are confined to `WHATSAPP_MEDIA_ROOTS`. The default
 outbox is `~/.local/share/whatsapp-mcp/outbox`, created on bridge startup. Move
-files there before calling `send_file` or `send_audio_message`, or set
+files there before calling `send_file`, `send_sticker` or `send_audio_message`, or set
 `WHATSAPP_MEDIA_ROOTS` to a colon-separated list of absolute directories.
 Media the bridge downloaded into `store/<chat>/` is always allowed. Do not add
 `store/` itself: it holds the WhatsApp session, message history and bridge token.

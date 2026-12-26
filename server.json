@@ -65,6 +65,10 @@
       "description": "Send media file (image, video, document)"
     },
     {
+      "name": "send_sticker",
+      "description": "Create a sticker from a PNG, JPG or WebP picture and send it"
+    },
+    {
       "name": "send_audio_message",
       "description": "Send voice message (auto-converts to Opus)"
     },
