@@ -1328,9 +1328,14 @@ type SendMessageResponse struct {
 
 // SendMessageRequest represents the request body for the send message API
 type SendMessageRequest struct {
-	Recipient       string `json:"recipient"`
-	Message         string `json:"message"`
-	MediaPath       string `json:"media_path,omitempty"`
+	Recipient string `json:"recipient"`
+	Message   string `json:"message"`
+	MediaPath string `json:"media_path,omitempty"`
+	// MediaData (base64 in JSON) is sent instead of the bytes in MediaPath: the
+	// MCP server's converted copy of that file. MediaPath is still required
+	// and must pass the path rules.
+	MediaData       []byte `json:"media_data,omitempty"`
+	AsSticker       bool   `json:"as_sticker,omitempty"`
 	QuotedMessageID string `json:"quoted_message_id,omitempty"`
 	QuotedSenderJID string `json:"quoted_sender_jid,omitempty"`
 	QuotedContent   string `json:"quoted_content,omitempty"`
@@ -1441,6 +1446,8 @@ func applyChatEphemeralSettings(msg *waProto.Message, settings ChatEphemeralSett
 		msg.VideoMessage.ContextInfo = mergeEphemeralContextInfo(msg.VideoMessage.GetContextInfo(), settings)
 	case msg.DocumentMessage != nil:
 		msg.DocumentMessage.ContextInfo = mergeEphemeralContextInfo(msg.DocumentMessage.GetContextInfo(), settings)
+	case msg.StickerMessage != nil:
+		msg.StickerMessage.ContextInfo = mergeEphemeralContextInfo(msg.StickerMessage.GetContextInfo(), settings)
 	case msg.Conversation != nil:
 		text := msg.GetConversation()
 		msg.Conversation = nil
@@ -1618,7 +1625,7 @@ func resolveMentionJIDs(client *whatsmeow.Client, mentions []string) []string {
 }
 
 // Function to send a WhatsApp message
-func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string) (bool, string) {
+func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, media outboundMedia, mediaData []byte, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string) (bool, string) {
 	if !client.IsConnected() {
 		return false, "Not connected to WhatsApp"
 	}
@@ -1653,20 +1660,12 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 
 	msg := &waProto.Message{}
 
-	// Populated below when mediaPath != "", then reused both to build the
+	// Populated below when there is media, then reused both to build the
 	// outgoing proto and to persist media metadata further down.
 	var upload whatsmeow.UploadResponse
-	var media outboundMedia
 
 	// Check if we have media to send
-	if mediaPath != "" {
-		// Read media file
-		mediaData, err := os.ReadFile(mediaPath)
-		if err != nil {
-			return false, fmt.Sprintf("Error reading media file: %v", err)
-		}
-
-		media = describeOutboundMedia(messageStore, mediaPath, mediaData)
+	if media != (outboundMedia{}) {
 		mediaType, mimeType := media.uploadType, media.mimeType
 
 		// Upload media to WhatsApp servers
@@ -1693,6 +1692,10 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		// Create the appropriate message type based on media type
 		switch mediaType {
 		case whatsmeow.MediaImage:
+			if media.category == stickerCategory {
+				msg.StickerMessage = newStickerMessage(media, upload)
+				break
+			}
 			msg.ImageMessage = &waProto.ImageMessage{
 				Caption:       proto.String(message),
 				Mimetype:      proto.String(mimeType),
@@ -1760,7 +1763,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			// Unreachable today (classifyMediaPath only returns the four
 			// types above), but fail loudly rather than send an empty proto
 			// while still persisting media metadata for it.
-			return false, fmt.Sprintf("Unsupported media type for %s", mediaPath)
+			return false, fmt.Sprintf("Unsupported media type for %s", media.filename)
 		}
 	} else if quotedMsgID != "" || len(mentionedJIDs) > 0 {
 		// Quoted reply and/or mentions: use ExtendedTextMessage so we can
@@ -2647,6 +2650,11 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			return
 		}
 
+		if req.MediaPath == "" && (req.MediaData != nil || req.AsSticker) {
+			http.Error(w, "media_data and as_sticker require media_path", http.StatusBadRequest)
+			return
+		}
+
 		// Validate and canonicalize media_path against the configured roots
 		// before reading. This prevents the bridge from being used as a
 		// generic file-read primitive (e.g. media_path=/Users/x/.ssh/id_rsa).
@@ -2665,13 +2673,34 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			resolvedMediaPath = canonical
 		}
 
+		var media outboundMedia
+		var mediaData []byte
+		if resolvedMediaPath != "" {
+			fileData, err := os.ReadFile(resolvedMediaPath)
+			if err != nil {
+				err = fmt.Errorf("error reading media file: %w", err)
+			} else {
+				media, mediaData, err = prepareOutboundMedia(messageStore, resolvedMediaPath, fileData, req.MediaData, req.AsSticker, req.Message)
+			}
+			if err != nil {
+				status := http.StatusBadRequest
+				if errors.Is(err, errWebPImage) {
+					status = http.StatusUnsupportedMediaType
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(SendMessageResponse{Success: false, Message: err.Error()})
+				return
+			}
+		}
+
 		// Avoid logging req.Message verbatim — it's user content and may
 		// contain secrets the user pasted into a chat.
 		fmt.Printf("→ /api/send recipient=%q message_len=%d has_media=%v\n",
 			req.Recipient, len(req.Message), resolvedMediaPath != "")
 
 		// Send the message
-		success, message := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, resolvedMediaPath, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions)
+		success, message := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, media, mediaData, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions)
 		fmt.Printf("← /api/send success=%v status=%q\n", success, message)
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")

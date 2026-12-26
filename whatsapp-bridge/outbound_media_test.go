@@ -52,7 +52,7 @@ func TestDescribeOutboundMediaRestoresDownloadedDocumentName(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := describeOutboundMedia(ms, resolved, []byte(tc.data))
-			want := outboundMedia{whatsmeow.MediaDocument, tc.wantMIME, "document", tc.wantName}
+			want := outboundMedia{uploadType: whatsmeow.MediaDocument, mimeType: tc.wantMIME, category: "document", filename: tc.wantName}
 			if got != want {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}

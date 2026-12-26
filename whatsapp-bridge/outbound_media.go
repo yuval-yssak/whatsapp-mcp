@@ -16,15 +16,17 @@ import (
 type outboundMedia struct {
 	uploadType whatsmeow.MediaType
 	mimeType   string
-	category   string // messages.media_type value
-	filename   string // name shown to the recipient; never a full path
+	category   string   // messages.media_type value
+	filename   string   // name shown to the recipient; never a full path
+	webp       webpInfo // stickers only
 }
 
 // describeOutboundMedia classifies a file by extension, except where the name
 // downloadMedia saved it under is known to be misleading:
 //   - documents are saved without their original name or extension, so both are
 //     restored from the message row;
-//   - every audio message is saved as .ogg, whatever its real format.
+//   - every audio message is saved as .ogg, whatever its real format;
+//   - a downloaded sticker is a .webp like any other WebP picture.
 func describeOutboundMedia(messageStore *MessageStore, mediaPath string, data []byte) outboundMedia {
 	if name, ok := downloadedDocumentName(messageStore, mediaPath); ok {
 		// Always a document, even for names like "clip.mp4": that is how the
@@ -38,7 +40,7 @@ func describeOutboundMedia(messageStore *MessageStore, mediaPath string, data []
 				mimeType, name = detected, name+ext
 			}
 		}
-		return outboundMedia{whatsmeow.MediaDocument, mimeType, "document", name}
+		return outboundMedia{uploadType: whatsmeow.MediaDocument, mimeType: mimeType, category: "document", filename: name}
 	}
 
 	uploadType, mimeType, category := classifyMediaPath(mediaPath)
@@ -47,7 +49,10 @@ func describeOutboundMedia(messageStore *MessageStore, mediaPath string, data []
 			mimeType = sniffed
 		}
 	}
-	return outboundMedia{uploadType, mimeType, category, outboundFileName(mediaPath)}
+	if isDownloadedSticker(mediaPath) {
+		category = stickerCategory
+	}
+	return outboundMedia{uploadType: uploadType, mimeType: mimeType, category: category, filename: outboundFileName(mediaPath)}
 }
 
 var detectableDocumentExtensions = map[string]string{
