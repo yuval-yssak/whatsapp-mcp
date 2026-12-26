@@ -335,10 +335,11 @@ The bridge only reads files inside configured media roots. By default this is
 other absolute directories. Files saved by `download_media` are always allowed,
 so you can pass its returned path straight to `send_file`. Downloaded documents
 keep their original filename, Ogg Opus audio is sent as a voice note, MP3, M4A,
-AAC and AMR as regular audio, and stickers (static or animated) as stickers.
+AAC and AMR as regular audio, and stickers (static, animated or Lottie)
+as stickers.
 
 Any other WebP picture is converted to JPEG, or to PNG if it has transparency,
-because WhatsApp on iPhone doesn't display WebP images. Animated WebP pictures
+and sent as an image. Animated WebP pictures
 return an error; send them with `send_sticker`. Stickers can't carry a caption,
 so a sticker sent with one returns an error and nothing is sent.
 

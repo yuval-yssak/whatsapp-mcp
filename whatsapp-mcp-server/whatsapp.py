@@ -1556,7 +1556,7 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> tuple[bool,
 
         status, success, message = _post_media(payload)
         if status == 415:
-            # The bridge accepted the path but WhatsApp can't show WebP pictures.
+            # The bridge accepted the path but wants WebP pictures converted.
             # Only the bridge can tell those from downloaded stickers, so ask it first.
             payload["media_data"] = base64.b64encode(stickers.webp_to_picture(media_path)).decode()
             _, success, message = _post_media(payload)

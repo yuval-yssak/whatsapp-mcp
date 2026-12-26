@@ -1448,6 +1448,8 @@ func applyChatEphemeralSettings(msg *waProto.Message, settings ChatEphemeralSett
 		msg.DocumentMessage.ContextInfo = mergeEphemeralContextInfo(msg.DocumentMessage.GetContextInfo(), settings)
 	case msg.StickerMessage != nil:
 		msg.StickerMessage.ContextInfo = mergeEphemeralContextInfo(msg.StickerMessage.GetContextInfo(), settings)
+	case msg.LottieStickerMessage != nil:
+		applyChatEphemeralSettings(msg.LottieStickerMessage.GetMessage(), settings)
 	case msg.Conversation != nil:
 		text := msg.GetConversation()
 		msg.Conversation = nil
@@ -1693,7 +1695,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		switch mediaType {
 		case whatsmeow.MediaImage:
 			if media.category == stickerCategory {
-				msg.StickerMessage = newStickerMessage(media, upload)
+				msg = newStickerMessage(media, upload)
 				break
 			}
 			msg.ImageMessage = &waProto.ImageMessage{

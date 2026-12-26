@@ -16,9 +16,9 @@ import (
 type outboundMedia struct {
 	uploadType whatsmeow.MediaType
 	mimeType   string
-	category   string   // messages.media_type value
-	filename   string   // name shown to the recipient; never a full path
-	webp       webpInfo // stickers only
+	category   string      // messages.media_type value
+	filename   string      // name shown to the recipient; never a full path
+	sticker    stickerInfo // stickers only
 }
 
 // describeOutboundMedia classifies a file by extension, except where the name
