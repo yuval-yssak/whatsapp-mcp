@@ -17,7 +17,7 @@ import (
 // Starred messages, as set on the phone or through /api/star.
 //
 // Stars sync between devices as app-state mutations (regular_high), the same
-// channel as mute, so syncChatStateOnce's full snapshot also replays every
+// channel as mute, so syncChatState's full snapshot also replays every
 // existing star. They live in their own table rather than a messages column:
 // a star can point at a message this bridge never stored (older than its
 // history), and it must still land when that message arrives later. Unstars

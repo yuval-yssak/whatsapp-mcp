@@ -45,6 +45,7 @@ func (f *fakeAppStateClient) SendAppState(_ context.Context, _ appstate.PatchInf
 func (f *fakeAppStateClient) FetchAppState(_ context.Context, name appstate.WAPatchName, fullSync, _ bool) error {
 	if fullSync {
 		f.fullSyncs = append(f.fullSyncs, name)
+		f.version = 0 // whatsmeow deletes the stored state before downloading
 	}
 	return f.syncErr
 }
@@ -116,7 +117,7 @@ func TestSendAppStateWithResync(t *testing.T) {
 	t.Run("phone never answers: give up without retrying", func(t *testing.T) {
 		f := &fakeAppStateClient{sendErrs: []error{divergedErr, divergedErr}, syncErr: lthashErr}
 		err := sendAppStateWithResync(context.Background(), f, patch, noLog)
-		if err == nil || f.recoveries != 1 || f.sends != 2 {
+		if !errors.Is(err, errPhoneDidNotAnswer) || f.recoveries != 1 || f.sends != 2 {
 			t.Fatalf("err=%v sends=%d recoveries=%d", err, f.sends, f.recoveries)
 		}
 	})

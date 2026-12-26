@@ -312,7 +312,10 @@ func ensureMessageStoreSchema(db *sql.DB) error {
 	if err := ensureCallLogColumns(db); err != nil {
 		return err
 	}
-	return ensureChatStateColumns(db)
+	if err := ensureChatStateColumns(db); err != nil {
+		return err
+	}
+	return ensureAppStateBackfillsTable(db)
 }
 
 func ensureColumn(db *sql.DB, tableName, columnName, columnSpec string) error {
@@ -2864,8 +2867,14 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			if errors.Is(err, errStarMessageNotStored) {
 				status = http.StatusNotFound
 			}
+			text := err.Error()
+			if errors.Is(err, errPhoneDidNotAnswer) {
+				status = http.StatusServiceUnavailable
+				text = phoneNeededMessage
+				client.Log.Warnf("Star of %s failed: %v", req.MessageID, err)
+			}
 			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(SendMessageResponse{Success: false, Message: err.Error()})
+			_ = json.NewEncoder(w).Encode(SendMessageResponse{Success: false, Message: text})
 			return
 		}
 		message := "Message starred"
@@ -3448,7 +3457,7 @@ func main() {
 
 		case *events.Connected:
 			logger.Infof("✓ Successfully connected to WhatsApp servers")
-			go syncChatStateOnce(context.Background(), client, logger)
+			go syncChatStateOnce(context.Background(), client, messageStore, false, logger)
 
 		case *events.LoggedOut:
 			logger.Warnf("⚠️  Device logged out, please scan QR code to log in again")
@@ -3967,7 +3976,7 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 	fmt.Printf("History sync complete. Stored %d messages.\n", syncedCount)
 	// This history sync may have brought the LID map the chat app-state
 	// sync was missing.
-	go resyncChatStateAfterLIDMapping(context.Background(), client, logger)
+	go resyncChatStateAfterLIDMapping(context.Background(), client, messageStore, logger)
 }
 
 // analyzeOggOpus tries to extract duration and generate a simple waveform from an Ogg Opus file

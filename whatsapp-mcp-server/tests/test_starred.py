@@ -144,6 +144,13 @@ def test_star_message_reports_unknown_message(monkeypatch):
     assert "not found" in message
 
 
+def test_star_message_relays_the_bridges_503_text(monkeypatch):
+    text = "Open WhatsApp on the phone, keep it open, and try again in a minute."
+    response = DummyResponse(status_code=503, payload={"success": False, "message": text}, text="raw")
+    _capture_post(monkeypatch, [], response)
+    assert whatsapp.star_message(ALICE, "a2") == (False, text)
+
+
 @pytest.mark.parametrize("chat_jid, message_id", [("", "a2"), (ALICE, " ")])
 def test_star_message_requires_chat_and_id(monkeypatch, chat_jid, message_id):
     calls = []

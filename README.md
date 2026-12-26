@@ -190,8 +190,8 @@ Get messages with filters, date ranges, and sorting.
 - `starred_only` (optional): Only messages starred on the phone (or with `star_message`)
 
 Each message carries `starred`. Stars mirror the phone: the bridge stores them
-from WhatsApp's app-state sync and re-downloads that state once per bridge
-start, so messages starred before upgrading are picked up without re-pairing.
+from WhatsApp's app-state sync and downloads the full state the first time it
+runs, so messages starred before upgrading are picked up without re-pairing.
 A starred message older than the bridge's stored history isn't listed until
 its message is stored.
 
@@ -245,6 +245,9 @@ automatically.
 
 Star or unstar a message. The star syncs to the phone and every linked device.
 The message must be one the bridge has stored (e.g. found with `list_messages`).
+If WhatsApp's sync state is broken, the bridge repairs it from the phone's
+copy. When the phone doesn't answer, the tool says to open WhatsApp on it and
+try again.
 
 **Parameters:**
 
@@ -488,8 +491,8 @@ calls) are not counted, so a group can show fewer than the phone's badge.
 `unread` is true when `unread_count > 0` or the chat is marked unread.
 
 `archived`, `muted`/`muted_until` and `marked_unread` mirror the phone. The
-bridge stores them from WhatsApp's app-state sync and re-downloads that state
-once per bridge start, so chats archived or muted before upgrading are picked
+bridge stores them from WhatsApp's app-state sync and downloads the full state
+the first time it runs, so chats archived or muted before upgrading are picked
 up without re-pairing.
 
 `list_chats(unread_only=True)` returns only unread chats. Archived chats are
