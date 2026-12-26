@@ -415,11 +415,13 @@ func syncChatState(ctx context.Context, client appStateClient, store *MessageSto
 		if !force && chatStateStored(ctx, client, store, name, logger) {
 			continue
 		}
+		started := time.Now()
 		err := client.FetchAppState(ctx, name, true, false)
 		if err == nil {
 			continue
 		}
 		ok = false
+		logAppStateFailure(appStateFailure{Op: "sync", Collection: string(name)}, started, err)
 		logger.Warnf("Chat app-state sync of %s failed (will retry on next connect): %v", name, err)
 		if !errors.Is(err, appstate.ErrMismatchingLTHash) {
 			continue

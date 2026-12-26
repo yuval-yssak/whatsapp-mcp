@@ -2853,8 +2853,18 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			http.Error(w, "chat_jid, message_id and starred are required", http.StatusBadRequest)
 			return
 		}
+		started := time.Now()
+		logFailure := func(err error) {
+			op := "star"
+			if !*req.Starred {
+				op = "unstar"
+			}
+			client.Log.Warnf("%s of %s failed: %v", op, req.MessageID, err)
+			logAppStateFailure(appStateFailure{Op: op, MessageID: req.MessageID}, started, err)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if !client.IsConnected() {
+			logFailure(whatsmeow.ErrNotConnected)
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(SendMessageResponse{
 				Success: false,
@@ -2863,6 +2873,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			return
 		}
 		if err := sendStar(r.Context(), client, messageStore, req); err != nil {
+			logFailure(err)
 			status := http.StatusInternalServerError
 			if errors.Is(err, errStarMessageNotStored) {
 				status = http.StatusNotFound
@@ -2871,7 +2882,6 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			if errors.Is(err, errPhoneDidNotAnswer) {
 				status = http.StatusServiceUnavailable
 				text = phoneNeededMessage
-				client.Log.Warnf("Star of %s failed: %v", req.MessageID, err)
 			}
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(SendMessageResponse{Success: false, Message: text})

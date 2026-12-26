@@ -1192,6 +1192,12 @@ are documented in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Troubleshooting
 
+### Starring fails, or stars and mutes stop syncing
+
+The bridge records each failed star and chat-state sync in `whatsapp-bridge/store/app-state-failures.log`
+(JSON lines with the message ID and error, never message text; at most two
+1 MB files).
+
 ### Chat names show phone numbers
 
 The bridge retries name resolution when a stored chat name is a numeric
