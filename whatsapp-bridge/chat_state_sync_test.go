@@ -40,6 +40,7 @@ func TestSyncChatState(t *testing.T) {
 		{name: "broken server snapshot asks the phone", syncErr: brokenSnapshot, wantFullSyncs: 2, wantRecoveries: 2},
 		{name: "other failures don't bother the phone", syncErr: errors.New("offline"), wantFullSyncs: 2},
 	}
+	tempFailureLog(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := newMigratedTestStore(t)
