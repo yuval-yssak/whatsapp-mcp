@@ -17,6 +17,7 @@ from mcp_config import resolve_host, resolve_port, resolve_transport
 from parent_watchdog import install_stdio_parent_watchdog
 from whatsapp import (
     MESSAGES_DB_PATH,
+    CallResult,
     msg_to_dict,
 )
 from whatsapp import (
@@ -294,7 +295,7 @@ def list_calls(
     jid: str | None = None,
     after: str | None = None,
     before: str | None = None,
-    result: str | None = None,
+    result: CallResult | None = None,
     limit: int = 50,
     page: int = 0,
 ) -> list[dict[str, Any]]:
