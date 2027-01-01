@@ -6,7 +6,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 
 import requests
 
@@ -212,6 +212,7 @@ def msg_to_dict(message: Message, include_sender_name: bool = True) -> dict[str,
         "chat_jid": message.chat_jid,
         "chat_name": message.chat_name,
         "media_type": message.media_type,
+        "filename": (message.filename or None) if message.media_type and message.media_type != "reaction" else None,
         "reaction_to_message_id": (message.filename if message.media_type == "reaction" else None),
         "quoted_message_id": message.quoted_message_id,
         "starred": message.starred,
@@ -1204,7 +1205,8 @@ def get_last_interaction(jid: str) -> dict[str, Any] | None:
                 m.is_from_me,
                 c.jid,
                 m.id,
-                m.media_type
+                m.media_type,
+                m.filename
             FROM messages m
             JOIN chats c ON m.chat_jid = c.jid
             WHERE m.sender IN ({placeholders}) OR c.jid = ?
@@ -1228,6 +1230,7 @@ def get_last_interaction(jid: str) -> dict[str, Any] | None:
             chat_jid=msg_data[5],
             id=msg_data[6],
             media_type=msg_data[7],
+            filename=msg_data[8],
         )
         _annotate_starred(cursor, [message])
 
@@ -1241,7 +1244,7 @@ def get_last_interaction(jid: str) -> dict[str, Any] | None:
             conn.close()
 
 
-CALL_RESULTS = (
+CallResult = Literal[
     "ended",
     "answered",
     "missed",
@@ -1251,7 +1254,8 @@ CALL_RESULTS = (
     "scheduled",
     "unknown",
     "in_progress",
-)
+]
+CALL_RESULTS: tuple[str, ...] = get_args(CallResult)
 
 
 def _utc_filter_value(value: str, name: str) -> str:
